@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Wohnungsplaner – Grundriss aus Foto und Quadratmetern</title>
+    <meta name="description" content="Grundriss-Foto und Quadratmeter werden zu einem anpassbaren 2D-Plan und 3D-Modell der Wohnung – mit Möbeln, Maßen und Wohnflächenberechnung." />
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M7 12l9-6 9 6v13H7z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- Kopfzeile -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <h1 id="app-title">Wohnungsplaner</h1>
+              <span id="app-area" class="pill">— m²</span>
+            </div>
+            <p id="app-sub" class="brand-sub">Grundriss aus Foto &amp; Quadratmetern</p>
+          </div>
+        </div>
+
+        <div class="actions" role="toolbar" aria-label="Aktionen">
+          <button id="btn-new-plan" class="btn btn-accent" title="Neuen Entwurf aus Foto, Datei oder Quadratmetern starten">
+            <span aria-hidden="true">✨</span><span>Neu planen</span>
+          </button>
+          <button id="btn-auto-detect" class="btn btn-ghost" title="Grundriss automatisch aus dem hinterlegten Foto erkennen">
+            <span aria-hidden="true">🪄</span><span>Automatisch erkennen</span>
+          </button>
+          <button id="btn-sample" class="btn btn-ghost" title="Beispielwohnung laden">Beispiel</button>
+          <div class="sep" aria-hidden="true"></div>
+          <button id="btn-undo" class="btn btn-icon" title="Rückgängig (Strg+Z)" aria-label="Rückgängig">↶</button>
+          <button id="btn-redo" class="btn btn-icon" title="Wiederholen (Strg+Shift+Z)" aria-label="Wiederholen">↷</button>
+          <div class="sep" aria-hidden="true"></div>
+          <button id="btn-save" class="btn btn-primary" title="Im Browser speichern (Strg+S)">Speichern</button>
+          <button id="btn-export-png" class="btn btn-ghost" title="Plan als PNG-Bild herunterladen">PNG ↓</button>
+          <button id="btn-export-json" class="btn btn-ghost" title="Plan als JSON-Datei sichern">JSON ↓</button>
+          <button id="btn-export-pdf" class="btn btn-ghost" title="Bemaßten Plan als PDF drucken">PDF ↓</button>
+          <label class="btn btn-ghost" title="JSON-Datei importieren">
+            <span>JSON ↑</span>
+            <input id="input-import-json" type="file" accept="application/json,.json" hidden />
+          </label>
+          <button id="btn-projects" class="btn btn-ghost" title="Gespeicherte Wohnungen verwalten">Wohnungen</button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="status hidden" role="status" aria-live="polite">
+        <span id="status-message"></span>
+        <button id="status-close" class="status-close" aria-label="Hinweis schließen">✕</button>
+      </div>
+
+      <div class="workspace">
+        <div class="main-col">
+          <!-- Werkzeugleiste -->
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <div class="segmented" role="tablist" aria-label="Ansicht">
+                <button id="btn-view-2d" class="seg is-active" role="tab" aria-selected="true">2D-Plan</button>
+                <button id="btn-view-3d" class="seg" role="tab" aria-selected="false">3D-Modell</button>
+              </div>
+              <button id="btn-tool-tape" class="btn btn-tool" title="Maßband: Abstände und Durchgangsbreiten messen (M)">📏 Maßband</button>
+              <label class="field">
+                <span>Raster</span>
+                <select id="select-snap-step">
+                  <option value="5">5 cm</option>
+                  <option value="10" selected>10 cm</option>
+                  <option value="0">Aus (1 cm)</option>
+                </select>
+              </label>
+              <label class="check"><input id="toggle-dimensions" type="checkbox" checked /><span>Maßketten</span></label>
+              <label class="check"><input id="toggle-clearances" type="checkbox" checked /><span>Abstände</span></label>
+              <label class="check"><input id="toggle-secondary-rooms" type="checkbox" checked /><span>Nebenräume</span></label>
+              <label id="photo-toggle-wrap" class="check hidden"><input id="toggle-photo" type="checkbox" /><span>Foto</span></label>
+            </div>
+            <div class="toolbar-group zoom">
+              <button id="btn-zoom-out" class="btn btn-icon" title="Verkleinern">−</button>
+              <span id="zoom-label" class="zoom-label">100 %</span>
+              <button id="btn-zoom-in" class="btn btn-icon" title="Vergrößern">+</button>
+              <button id="btn-zoom-fit" class="btn btn-ghost small" title="Ansicht einpassen">Einpassen</button>
+            </div>
+          </div>
+
+          <!-- 2D-Plan -->
+          <main id="canvas-viewport" class="canvas-viewport blueprint-grid">
+            <div id="plan-stage" class="plan-stage" style="width: 1180px; height: 1520px">
+              <svg id="plan-svg" width="1180" height="1520" class="plan-svg">
+                <defs>
+                  <pattern id="window-light-grad" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="12" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.35" />
+                  </pattern>
+                  <pattern id="sanitary-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="8" stroke="#94a3b8" stroke-width="1" stroke-opacity="0.35" />
+                  </pattern>
+                </defs>
+                <g id="layer-rooms"></g>
+                <g id="layer-sanitary"></g>
+                <g id="layer-clearances"></g>
+                <g id="layer-openings"></g>
+                <g id="layer-dimensions"></g>
+                <g id="layer-tape"></g>
+              </svg>
+
+              <img id="plan-photo" alt="Grundriss-Foto als Unterlage" class="plan-photo hidden" />
+
+              <div id="layer-furniture" class="abs-layer"></div>
+              <div id="layer-rotate-handles" class="abs-layer z30"></div>
+              <div id="layer-room-handles" class="abs-layer z20"></div>
+              <div id="wall-tooltip" class="wall-tooltip hidden"></div>
+              <div id="empty-hint" class="empty-hint hidden">
+                <p class="empty-hint-title">Noch kein Grundriss</p>
+                <p class="empty-hint-text">Foto oder Datei des Grundrisses wählen und die Quadratmeter eintragen – daraus entsteht dein Modell.</p>
+                <button id="empty-hint-btn" class="btn btn-primary">Wohnung anlegen</button>
+              </div>
+            </div>
+          </main>
+
+          <!-- 3D-Modell -->
+          <main id="view3d" class="view3d hidden">
+            <canvas id="canvas-3d"></canvas>
+            <div class="view3d-bar">
+              <label class="check"><input id="toggle-furniture-3d" type="checkbox" checked /><span>Möbel</span></label>
+              <label class="check"><input id="toggle-labels-3d" type="checkbox" checked /><span>Raumnamen</span></label>
+              <label class="field"><span>Wandhöhe</span>
+                <select id="select-wall-height">
+                  <option value="2.5">2,50 m</option>
+                  <option value="2.7" selected>2,70 m</option>
+                  <option value="3.0">3,00 m</option>
+                  <option value="0.9">nur Brüstung</option>
+                </select>
+              </label>
+              <button id="btn-3d-iso" class="btn btn-ghost small">Ansicht zurück</button>
+              <span class="view3d-hint">Ziehen = drehen · Zwei Finger / Rad = zoomen</span>
+            </div>
+          </main>
+
+          <!-- Handy: Auswahl + Zoom -->
+          <div id="mobile-bar" class="mobile-bar">
+            <div id="mobile-selection" class="mobile-selection hidden">
+              <span id="mobile-sel-name" class="mobile-sel-name">Auswahl</span>
+              <button id="m-btn-rotate" class="m-btn" title="90° drehen">↻</button>
+              <button id="m-btn-details" class="m-btn m-btn-text">Details</button>
+              <button id="m-btn-delete" class="m-btn m-btn-danger" title="Löschen">🗑</button>
+            </div>
+            <div class="mobile-row">
+              <button id="m-btn-menu" class="m-btn m-btn-primary">Menü</button>
+              <button id="m-zoom-out" class="m-btn" title="Verkleinern">−</button>
+              <span id="m-zoom-label" class="zoom-label">100 %</span>
+              <button id="m-zoom-in" class="m-btn" title="Vergrößern">+</button>
+              <button id="m-btn-fit" class="m-btn m-btn-text">Einpassen</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Seitenleiste -->
+        <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+        <aside id="sidebar" class="sidebar">
+          <div class="sidebar-head">
+            <div class="tabs" role="tablist">
+              <button class="sidebar-tab is-active" data-tab="selected" role="tab">Objekt</button>
+              <button class="sidebar-tab" data-tab="catalog" role="tab">Möbel</button>
+              <button class="sidebar-tab" data-tab="rooms" role="tab">Räume</button>
+              <button class="sidebar-tab" data-tab="setup" role="tab">Setup</button>
+            </div>
+            <button id="btn-close-sidebar" class="btn btn-icon sidebar-close" aria-label="Menü schließen">✕</button>
+          </div>
+
+          <div class="sidebar-body">
+            <!-- Objekt -->
+            <section id="tab-selected" class="tab-panel">
+              <div id="selected-empty" class="card dashed">
+                <p class="muted">Nichts ausgewählt.</p>
+                <p class="small">Raum, Möbel, Tür oder Fenster im Plan antippen – oder ein Möbelstück aus dem Katalog einfügen.</p>
+              </div>
+
+              <div id="selected-details" class="hidden">
+                <div class="card">
+                  <div class="sel-head">
+                    <span id="sel-color-dot" class="dot"></span>
+                    <div class="sel-title">
+                      <h2 id="sel-name">Auswahl</h2>
+                      <p id="sel-meta" class="small muted"></p>
+                    </div>
+                    <span id="sel-badge" class="badge">Möbel</span>
+                  </div>
+
+                  <div id="sel-furniture-actions" class="row-buttons">
+                    <button id="btn-sel-rotate" class="btn btn-primary small" title="90° drehen (R)">↻ 90°</button>
+                    <button id="btn-sel-rotate-ccw" class="btn btn-ghost small" title="90° gegen den Uhrzeigersinn">↺ 90°</button>
+                    <button id="btn-sel-rotate-15" class="btn btn-ghost small" title="15° drehen">+15°</button>
+                    <button id="btn-sel-delete" class="btn btn-danger small" title="Entfernen (Entf)">Löschen</button>
+                  </div>
+
+                  <div id="sel-opening-controls" class="subcard hidden">
+                    <label class="lbl">Wand
+                      <select id="sel-opening-wall">
+                        <option value="top">oben</option>
+                        <option value="bottom">unten</option>
+                        <option value="left">links</option>
+                        <option value="right">rechts</option>
+                      </select>
+                    </label>
+                    <div class="grid2">
+                      <label class="lbl">Breite (cm)<input id="sel-opening-width" type="number" min="40" max="400" step="5" /></label>
+                      <label class="lbl">Abstand Wandanfang (cm)<input id="sel-opening-offset" type="number" step="5" min="0" /></label>
+                    </div>
+                    <div id="sel-door-swing-row" class="grid2">
+                      <div class="segmented small">
+                        <button id="btn-swing-inside" class="seg">Innen</button>
+                        <button id="btn-swing-outside" class="seg">Außen</button>
+                      </div>
+                      <div class="segmented small">
+                        <button id="btn-hinge-left" class="seg">Links</button>
+                        <button id="btn-hinge-right" class="seg">Rechts</button>
+                      </div>
+                    </div>
+                    <button id="btn-sel-opening-delete" class="btn btn-danger small">Tür/Fenster entfernen</button>
+                  </div>
+
+                  <div id="sel-room-controls" class="subcard hidden">
+                    <div class="row-between"><span class="small muted">Fläche</span><span id="sel-room-area" class="strong"></span></div>
+                    <div class="grid2">
+                      <label class="lbl">Breite (m)<input id="sel-room-w" type="number" step="0.01" min="0.6" /></label>
+                      <label class="lbl">Tiefe (m)<input id="sel-room-d" type="number" step="0.01" min="0.6" /></label>
+                      <label class="lbl">X (cm)<input id="sel-room-x" type="number" step="5" /></label>
+                      <label class="lbl">Y (cm)<input id="sel-room-y" type="number" step="5" /></label>
+                    </div>
+                    <div class="row-buttons">
+                      <button id="btn-room-add-door" class="btn btn-ghost small">+ Tür</button>
+                      <button id="btn-room-add-window" class="btn btn-ghost small">+ Fenster</button>
+                      <button id="btn-room-delete" class="btn btn-danger small">Raum löschen</button>
+                    </div>
+                    <button id="btn-room-deselect" class="btn btn-ghost small">Auswahl aufheben</button>
+                  </div>
+
+                  <div id="sel-pos-box" class="subcard hidden">
+                    <div class="row-between">
+                      <span id="sel-room-context" class="small"></span>
+                      <span class="small muted">Pos · Drehung · Maße</span>
+                    </div>
+                    <div id="sel-warning-box" class="warn hidden"></div>
+                    <label class="lbl">Bezeichnung<input id="sel-name-input" type="text" /></label>
+                    <div class="grid2">
+                      <label class="lbl">X (cm)<input id="sel-pos-x" type="number" step="5" /></label>
+                      <label class="lbl">Y (cm)<input id="sel-pos-y" type="number" step="5" /></label>
+                      <label class="lbl">Drehung (°)<input id="sel-rot-deg" type="number" step="15" min="0" max="345" /></label>
+                      <label class="lbl">Höhe (m)<input id="sel-height" type="number" step="0.05" min="0.05" max="3" /></label>
+                      <label class="lbl">Breite (m)<input id="sel-dim-w" type="number" min="0.05" max="6" step="0.01" /></label>
+                      <label class="lbl">Tiefe (m)<input id="sel-dim-d" type="number" min="0.05" max="6" step="0.01" /></label>
+                    </div>
+                    <div class="row-between">
+                      <span class="small muted">Platzierte Möbel</span>
+                      <span id="placed-furniture-count" class="small strong">0 Stück</span>
+                    </div>
+                    <div id="placed-furniture-list" class="list"></div>
+                    <div class="row-between">
+                      <span class="small muted">Prüfung</span>
+                    </div>
+                    <div id="sel-clearances-list" class="list small"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Möbel -->
+            <section id="tab-catalog" class="tab-panel hidden">
+              <div class="card">
+                <label class="lbl">Suche<input id="catalog-search" type="search" placeholder="z. B. Bett, Schrank, Tisch" /></label>
+                <div class="chips" id="catalog-filter">
+                  <button class="chip is-active" data-filter="alle">Alle</button>
+                  <button class="chip" data-filter="Bett">Bett</button>
+                  <button class="chip" data-filter="Schrank">Schrank</button>
+                  <button class="chip" data-filter="Sitzmöbel">Sitzen</button>
+                  <button class="chip" data-filter="Tisch">Tisch</button>
+                  <button class="chip" data-filter="Küche">Küche</button>
+                  <button class="chip" data-filter="Balkon">Balkon</button>
+                </div>
+                <p class="small muted">Klicken fügt das Möbel mittig in den gewählten Raum ein; danach im Plan verschieben.</p>
+                <label class="lbl">Zielraum
+                  <select id="catalog-room"></select>
+                </label>
+              </div>
+              <div id="catalog-list" class="catalog-list"></div>
+            </section>
+
+            <!-- Räume -->
+            <section id="tab-rooms" class="tab-panel hidden">
+              <div class="card">
+                <div class="row-between">
+                  <h2 class="card-title">Wohnflächenberechnung</h2>
+                  <span id="total-area" class="strong">0,00 m²</span>
+                </div>
+                <p class="small muted">Balkon und Terrasse zählen zur Hälfte (WoFlV). Werte aus dem Exposé stehen in Klammern.</p>
+                <div id="area-list" class="list"></div>
+                <div class="row-buttons">
+                  <button id="btn-add-room" class="btn btn-ghost small">+ Raum</button>
+                  <button id="btn-add-door" class="btn btn-ghost small">+ Tür</button>
+                  <button id="btn-add-window" class="btn btn-ghost small">+ Fenster</button>
+                </div>
+              </div>
+              <div class="card">
+                <h2 class="card-title">Räume</h2>
+                <div id="rooms-editor-list" class="list"></div>
+              </div>
+              <div class="card">
+                <h2 class="card-title">Türen &amp; Fenster</h2>
+                <div id="openings-editor-list" class="list"></div>
+              </div>
+            </section>
+
+            <!-- Setup: Foto, Datei, Quadratmeter, Foto-Unterlage -->
+            <section id="tab-setup" class="tab-panel hidden">
+              <div class="card">
+                <h2 class="card-title">Grundriss &amp; Quadratmeter</h2>
+                <p class="small muted">Foto/Scan oder Maße ergeben den Entwurf. Danach alles frei anpassbar.</p>
+                <button id="btn-setup-open" class="btn btn-primary">Assistent öffnen</button>
+                <button id="btn-auto-detect-2" class="btn btn-ghost">Grundriss automatisch erkennen</button>
+              </div>
+              <div class="card">
+                <div class="row-between">
+                  <h2 class="card-title">Foto-Unterlage</h2>
+                  <button id="btn-photo-remove" class="btn btn-link small hidden">entfernen</button>
+                </div>
+                <p id="photo-hint" class="small muted">Kein Foto hinterlegt.</p>
+                <div id="photo-controls" class="hidden">
+                  <label class="lbl">Deckkraft <input id="photo-opacity" type="range" min="10" max="100" value="45" /></label>
+                  <label class="lbl">Größe <input id="photo-scale" type="range" min="20" max="300" value="100" /></label>
+                  <label class="lbl">Drehung (°) <input id="photo-rotation" type="range" min="-180" max="180" value="0" /></label>
+                  <label class="check"><input id="photo-drag-mode" type="checkbox" /><span>Foto verschieben</span></label>
+                  <div class="grid2">
+                    <label class="lbl">X (cm)<input id="photo-x" type="number" step="1" /></label>
+                    <label class="lbl">Y (cm)<input id="photo-y" type="number" step="1" /></label>
+                  </div>
+                  <button id="btn-photo-fit" class="btn btn-ghost small">Auf Plan einpassen</button>
+                </div>
+                <button id="btn-photo-add" class="btn btn-ghost">Foto hinzufügen</button>
+                <input id="photo-input" type="file" accept="image/*" hidden />
+              </div>
+              <div class="card">
+                <h2 class="card-title">Projekt</h2>
+                <label class="lbl">Bezeichnung<input id="project-name" type="text" placeholder="z. B. ETW Musterstraße 8, 1. OG" /></label>
+                <label class="lbl">Wohnfläche laut Exposé (m²)<input id="project-target-area" type="number" step="0.01" min="8" max="500" /></label>
+                <button id="btn-fit-area" class="btn btn-ghost small">Plan maßstäblich auf diese Fläche bringen</button>
+              </div>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Assistent: Foto/Datei → Quadratmeter → Prüfen -->
+    <div id="setup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <button id="setup-close" class="btn btn-icon modal-close hidden" aria-label="Schließen">✕</button>
+          <div class="modal-title-row">
+            <div class="modal-icon" aria-hidden="true">📐</div>
+            <div>
+              <h2 id="setup-title">Neue Wohnung anlegen</h2>
+              <p id="setup-sub" class="small muted">Foto des Grundrisses + Quadratmeter → anpassbares Modell</p>
+            </div>
+          </div>
+          <div class="steps">
+            <span class="setup-dot is-active" data-step-dot="1"></span>
+            <span class="setup-dot" data-step-dot="2"></span>
+            <span class="setup-dot" data-step-dot="3"></span>
+            <span class="steps-label" id="setup-step-label">Schritt 1 von 3</span>
+          </div>
+        </div>
+
+        <div class="modal-body">
+          <section id="setup-step-1" class="setup-step">
+            <h3>1. Grundriss</h3>
+            <label id="setup-drop" class="dropzone">
+              <input id="setup-photo-input" type="file" accept="image/*,application/pdf" hidden />
+              <div id="setup-photo-empty">
+                <div class="dropzone-icon" aria-hidden="true">📁</div>
+                <p class="strong">Foto, Scan oder PDF hierher ziehen</p>
+                <p class="small muted">JPG, PNG, WebP oder PDF · Grundriss aus Ordner, Galerie oder Cloud</p>
+              </div>
+              <div id="setup-photo-preview" class="hidden">
+                <img id="setup-photo-img" alt="Grundriss-Vorschau" />
+                <p class="small muted">Tippen, um eine andere Datei zu wählen</p>
+              </div>
+            </label>
+            <button id="setup-camera" class="btn btn-ghost">📷 Mit der Kamera aufnehmen</button>
+            <input id="setup-camera-input" type="file" accept="image/*" capture="environment" hidden />
+            <p class="small muted">Alles bleibt auf deinem Gerät: Foto und Plan werden nicht hochgeladen.</p>
+          </section>
+
+          <section id="setup-step-2" class="setup-step hidden">
+            <h3>2. Quadratmeter &amp; Räume</h3>
+            <div class="segmented" id="setup-mode">
+              <button id="setup-mode-auto" class="seg is-active">Aus Foto erkennen</button>
+              <button id="setup-mode-rooms" class="seg">Räume eintragen</button>
+              <button id="setup-mode-area" class="seg">Nur Gesamtfläche</button>
+            </div>
+
+            <div id="setup-area-panel" class="subcard">
+              <label class="lbl">Wohnfläche (m²)<input id="setup-area" type="number" step="0.01" min="8" max="500" value="63.7" /></label>
+              <div class="checks">
+                <label class="check"><input id="setup-balcony" type="checkbox" checked /><span>Balkon/Loggia</span></label>
+                <label class="check"><input id="setup-wc" type="checkbox" checked /><span>Gäste-WC</span></label>
+                <label class="check"><input id="setup-storage" type="checkbox" checked /><span>Abstellraum</span></label>
+              </div>
+              <p class="small muted">Die Fläche wird auf sinnvolle Raumanteile verteilt – danach frei anpassbar.</p>
+            </div>
+
+            <div id="setup-rooms-panel" class="subcard hidden">
+              <div class="table-head"><span>Raum</span><span>Länge</span><span>Breite</span><span>m²</span><span></span></div>
+              <div id="setup-rows" class="setup-rows"></div>
+              <div class="row-between">
+                <button id="setup-add-row" class="btn btn-link small">+ Raum</button>
+                <span class="small strong">Summe <span id="setup-rooms-total">0,00 m²</span></span>
+              </div>
+              <div class="row-buttons">
+                <button id="setup-ocr" class="btn btn-ghost small">🔍 Zahlen aus dem Foto lesen</button>
+                <label class="btn btn-ghost small">CSV laden<input id="setup-csv" type="file" accept=".csv,.txt,text/csv" hidden /></label>
+              </div>
+              <p id="setup-ocr-status" class="small hidden"></p>
+            </div>
+
+            <label class="lbl">Bezeichnung<input id="setup-name" type="text" placeholder="z. B. ETW Musterstraße 8, 1. OG" /></label>
+            <p id="setup-error" class="error hidden"></p>
+          </section>
+
+          <section id="setup-step-3" class="setup-step hidden">
+            <h3 id="setup-step3-title">3. Prüfen</h3>
+            <p id="setup-step3-hint" class="small muted"></p>
+            <div id="setup-preview" class="preview-list"></div>
+            <div id="setup-preview-map" class="preview-map"></div>
+            <p id="setup-step3-note" class="small muted"></p>
+          </section>
+        </div>
+
+        <div class="modal-foot">
+          <button id="setup-back" class="btn btn-ghost">Zurück</button>
+          <div class="row-buttons">
+            <button id="setup-sample" class="btn btn-ghost">Beispielwohnung</button>
+            <button id="setup-next" class="btn btn-primary">Weiter</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Wohnungen -->
+    <div id="projects-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="projects-title">
+      <div class="modal-card narrow">
+        <div class="modal-head">
+          <button id="projects-close" class="btn btn-icon modal-close" aria-label="Schließen">✕</button>
+          <h2 id="projects-title">Gespeicherte Wohnungen</h2>
+          <p class="small muted">Alles liegt lokal im Browser.</p>
+        </div>
+        <div class="modal-body">
+          <div id="projects-list" class="list"></div>
+        </div>
+        <div class="modal-foot">
+          <button id="projects-new" class="btn btn-primary">Neue Wohnung</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
